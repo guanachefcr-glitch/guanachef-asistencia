@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#111111">
+<title>GUANACHEF - MASTER CONTROL</title>
+
+<link rel="manifest" href="./manifest.json">
+
+<style>
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    background: #111111;
+    color: white;
+    font-family: Arial, sans-serif;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+}
+
+.panel {
+    width: 100%;
+    max-width: 420px;
+    background: #1c1c1c;
+    padding: 25px;
+    border-radius: 20px;
+    text-align: center;
+    border: 1px solid #444;
+}
+
+h1 {
+    color: #d4af37;
+    letter-spacing: 3px;
+    margin-bottom: 5px;
+}
+
+.subtitulo {
+    color: #aaa;
+    letter-spacing: 2px;
+    font-size: 13px;
+}
+
+#reloj {
+    font-size: 46px;
+    font-weight: bold;
+    margin-top: 30px;
+}
+
+#fecha {
+    color: #bbb;
+    margin-bottom: 25px;
+}
+
+#conexion {
+    padding: 10px;
+    border-radius: 8px;
+    background: #333;
+    margin-bottom: 20px;
+}
+
+input {
+    width: 100%;
+    padding: 15px;
+    background: #111;
+    color: white;
+    border: 1px solid #555;
+    border-radius: 10px;
+    font-size: 17px;
+    margin-bottom: 20px;
+    text-align: center;
+}
+
+button {
+    width: 100%;
+    padding: 20px;
+    border: none;
+    border-radius: 10px;
+    color: white;
+    font-size: 19px;
+    font-weight: bold;
+    margin-bottom: 12px;
+    cursor: pointer;
+}
+
+button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.entrada {
+    background: #198754;
+}
+
+.salida {
+    background: #b52b35;
+}
+
+.sincronizar {
+    background: #444;
+    font-size: 14px;
+    padding: 12px;
+}
+
+#pendientes {
+    color: #d4af37;
+    margin: 15px 0;
+}
+
+#mensaje {
+    min-height: 45px;
+    font-size: 14px;
+    overflow-wrap: anywhere;
+}
+
+.pie {
+    font-size: 11px;
+    color: #888;
+    margin-top: 20px;
+}
+</style>
+</head>
+
+<body>
+
+<div class="panel">
+
+    <h1>GUANACHEF</h1>
+    <div class="subtitulo">MASTER CONTROL</div>
+
+    <div id="reloj">00:00:00</div>
+    <div id="fecha"></div>
+
+    <div id="conexion" role="status">
+        Comprobando conexión...
+    </div>
+
+    <input
+        type="password"
+        id="token"
+        placeholder="Clave de autorización"
+        autocomplete="off"
+    >
+
+    <button class="entrada" id="entrada" disabled>
+        MARCAR ENTRADA
+    </button>
+
+    <button class="salida" id="salida" disabled>
+        MARCAR SALIDA
+    </button>
+
+    <div id="pendientes">
+        Marcaciones pendientes: --
+    </div>
+
+    <button class="sincronizar" id="sincronizar" disabled>
+        SINCRONIZAR REGISTROS
+    </button>
+
+    <div id="mensaje" role="status">
+        Sistema en configuración.
+    </div>
+
+    <div class="pie">
+        GUANACHEF | CONTROL DE ASISTENCIA
+        <br>
+        MASTER CONTROL V0.6
+    </div>
+
+</div>
+
+<script>
+function actualizarReloj() {
+    const ahora = new Date();
+
+    document.getElementById("reloj").textContent =
+        ahora.toLocaleTimeString("es-CR", {
+            timeZone: "America/Costa_Rica",
+            hour12: true
+        });
+
+    document.getElementById("fecha").textContent =
+        ahora.toLocaleDateString("es-CR", {
+            timeZone: "America/Costa_Rica",
+            weekday: "long",
+            day: "numeric",
+            month: "long",
+            year: "numeric"
+        });
+}
+
+function actualizarConexion() {
+    const estado = document.getElementById("conexion");
+
+    if (navigator.onLine) {
+        estado.textContent = "RED DISPONIBLE";
+        estado.style.color = "#69db7c";
+    } else {
+        estado.textContent = "SIN CONEXIÓN";
+        estado.style.color = "#ffc107";
+    }
+}
+
+actualizarReloj();
+actualizarConexion();
+
+setInterval(actualizarReloj, 1000);
+
+window.addEventListener("online", actualizarConexion);
+window.addEventListener("offline", actualizarConexion);
+</script>
+
+<script src="./app.js" defer></script>
+
+</body>
+</html>
