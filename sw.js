@@ -1,15 +1,24 @@
 "use strict";
 
-const CACHE_NAME = "guanachef-master-control-v06-1";
+// =============================================
+// MASTER CONTROL V0.6 - GUANACHEF
+// SERVICE WORKER - MODO OFFLINE
+// =============================================
+
+const CACHE_NAME = "guanachef-master-control-v06-2";
 const CACHE_PREFIX = "guanachef-master-control-";
 
 const ARCHIVOS = [
     "./index.html",
     "./app.js",
-    "./manifest.json"
+    "./manifest.json",
+    "./icon-192.png",
+    "./icon-512.png"
 ];
 
-// INSTALACIÓN Y ALMACENAMIENTO
+// =============================================
+// 01. INSTALACION
+// =============================================
 
 self.addEventListener("install", function (event) {
 
@@ -17,17 +26,23 @@ self.addEventListener("install", function (event) {
 
         caches.open(CACHE_NAME)
             .then(function (cache) {
+
                 return cache.addAll(ARCHIVOS);
+
             })
             .then(function () {
+
                 return self.skipWaiting();
+
             })
 
     );
 
 });
 
-// ACTIVACIÓN Y LIMPIEZA DE VERSIONES ANTERIORES
+// =============================================
+// 02. ACTIVACION
+// =============================================
 
 self.addEventListener("activate", function (event) {
 
@@ -64,18 +79,22 @@ self.addEventListener("activate", function (event) {
 
 });
 
-// FUNCIONAMIENTO CON Y SIN INTERNET
+// =============================================
+// 03. FUNCIONAMIENTO ONLINE Y OFFLINE
+// =============================================
 
 self.addEventListener("fetch", function (event) {
 
     const solicitud = event.request;
     const url = new URL(solicitud.url);
 
-    // No interceptar solicitudes al servidor externo.
+    // No interceptar solicitudes POST.
 
     if (solicitud.method !== "GET") {
         return;
     }
+
+    // No interceptar Google Apps Script.
 
     if (url.origin !== self.location.origin) {
         return;
@@ -85,21 +104,53 @@ self.addEventListener("fetch", function (event) {
         return;
     }
 
-    // Abrir la aplicación con o sin conexión.
+    // =========================================
+    // ABRIR LA APLICACION
+    // =========================================
 
     if (solicitud.mode === "navigate") {
 
         event.respondWith(
 
-            fetch(solicitud)
-                .catch(function () {
+            caches.open(CACHE_NAME)
+                .then(async function (cache) {
 
-                    return caches.open(CACHE_NAME)
-                        .then(function (cache) {
+                    try {
 
-                            return cache.match("./index.html");
+                        const respuesta = await fetch(solicitud);
 
-                        });
+                        if (respuesta.ok) {
+
+                            await cache.put(
+                                "./index.html",
+                                respuesta.clone()
+                            );
+
+                            return respuesta;
+
+                        }
+
+                        const guardado =
+                            await cache.match("./index.html");
+
+                        return guardado || respuesta;
+
+                    } catch (error) {
+
+                        const guardado =
+                            await cache.match("./index.html");
+
+                        return guardado || new Response(
+                            "Aplicacion no disponible.",
+                            {
+                                status: 503,
+                                headers: {
+                                    "Content-Type": "text/plain"
+                                }
+                            }
+                        );
+
+                    }
 
                 })
 
@@ -109,7 +160,9 @@ self.addEventListener("fetch", function (event) {
 
     }
 
-    // Recuperar archivos de la aplicación.
+    // =========================================
+    // RECUPERAR ARCHIVOS
+    // =========================================
 
     event.respondWith(
 
@@ -131,20 +184,24 @@ self.addEventListener("fetch", function (event) {
 
                     }
 
-                    const guardado = await cache.match(solicitud);
+                    const guardado =
+                        await cache.match(solicitud);
 
                     return guardado || respuesta;
 
                 } catch (error) {
 
-                    const guardado = await cache.match(solicitud);
+                    const guardado =
+                        await cache.match(solicitud);
 
                     if (guardado) {
+
                         return guardado;
+
                     }
 
                     return new Response(
-                        "Archivo no disponible sin conexión.",
+                        "Archivo no disponible sin conexion.",
                         {
                             status: 503,
                             headers: {
@@ -160,3 +217,7 @@ self.addEventListener("fetch", function (event) {
     );
 
 });
+
+// =============================================
+// FIN - MASTER CONTROL V0.6
+// =============================================
