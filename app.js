@@ -1,6 +1,10 @@
 "use strict";
 
+const SERVIDOR =
+    "https://script.google.com/macros/s/AKfycbzp_qSv48OtoMaxvSIgpSGyS-2jZQ0yvfilzyudUVvDz9rSs3gP_fT-DS_p8BUp-tW--A/exec";
+
 const CLAVE_REGISTROS = "guanachef_registros_v06";
+const CLAVE_ACCION = "guanachef_ultima_accion_v06";
 
 const entrada = document.getElementById("entrada");
 const salida = document.getElementById("salida");
@@ -8,6 +12,9 @@ const sincronizar = document.getElementById("sincronizar");
 const token = document.getElementById("token");
 const mensaje = document.getElementById("mensaje");
 const pendientes = document.getElementById("pendientes");
+
+let ocupado = false;
+let claveValidada = null;
 
 function obtenerRegistros() {
     return JSON.parse(
@@ -28,42 +35,137 @@ function mostrarMensaje(texto, color) {
 }
 
 function actualizarPendientes() {
-    const registros = obtenerRegistros();
-
     pendientes.textContent =
-        "Marcaciones pendientes: " + registros.length;
+        "Marcaciones pendientes: " +
+        obtenerRegistros().length;
 }
 
-function registrar(accion) {
+function bloquearBotones(valor) {
+    ocupado = valor;
+    entrada.disabled = valor;
+    salida.disabled = valor;
+    sincronizar.disabled = valor;
+}
+
+async function enviarServidor(datos) {
+
+    const controlador = new AbortController();
+
+    const limite = setTimeout(
+        () => controlador.abort(),
+        30000
+    );
+
+    try {
+
+        const respuesta = await fetch(SERVIDOR, {
+            method: "POST",
+            mode: "cors",
+            credentials: "omit",
+            redirect: "follow",
+            headers: {
+                "Content-Type": "text/plain;charset=UTF-8"
+            },
+            body: JSON.stringify(datos),
+            signal: controlador.signal
+        });
+
+        if (!respuesta.ok) {
+            throw new Error("Servidor no disponible.");
+        }
+
+        return await respuesta.json();
+
+    } finally {
+
+        clearTimeout(limite);
+
+    }
+}
+
+async function verificarClave() {
+
+    const clave = token.value;
+
+    if (!clave.trim()) {
+        throw new Error("Introduce la clave de autorización.");
+    }
+
+    const respuesta = await enviarServidor({
+        operacion: "verificar",
+        token: clave
+    });
+
+    if (!respuesta.ok) {
+
+        claveValidada = null;
+
+        throw new Error(
+            respuesta.mensaje || "Clave incorrecta."
+        );
+
+    }
+
+    claveValidada = clave;
+
+    return respuesta;
+}
+
+async function registrar(accion) {
+
+    if (ocupado) return;
 
     if (!token.value.trim()) {
+
         mostrarMensaje(
             "Introduce la clave de autorización.",
             "#ffc107"
         );
+
         return;
     }
 
+    bloquearBotones(true);
+
     try {
+
+        if (navigator.onLine) {
+
+            await verificarClave();
+
+        } else if (claveValidada !== token.value) {
+
+            mostrarMensaje(
+                "Sin conexión. La clave no puede verificarse. " +
+                "La marcación quedará pendiente de revisión.",
+                "#ffc107"
+            );
+
+        }
 
         const registros = obtenerRegistros();
 
         const ultimo = registros[registros.length - 1];
 
-        if (ultimo && ultimo.accion === accion) {
+        const ultimaAccion = ultimo
+            ? ultimo.accion
+            : localStorage.getItem(CLAVE_ACCION);
+
+        if (ultimaAccion === accion) {
+
             mostrarMensaje(
                 "No puedes repetir la misma marcación.",
                 "#ffc107"
             );
-            return;
-        }
 
-        const ahora = new Date();
+            return;
+
+        }
 
         const registro = {
             id: crypto.randomUUID(),
             accion: accion,
-            fechaLocal: ahora.toISOString(),
+            fechaLocal: new Date().toISOString(),
             redDisponible: navigator.onLine,
             estado: "PENDIENTE"
         };
@@ -71,26 +173,39 @@ function registrar(accion) {
         registros.push(registro);
 
         guardarRegistros(registros);
+
+        localStorage.setItem(CLAVE_ACCION, accion);
+
         actualizarPendientes();
 
         mostrarMensaje(
-            accion + " guardada en el teléfono. " +
-            "Pendiente de validación.",
+            accion + " guardada en el teléfono.",
             "#69db7c"
         );
 
     } catch (error) {
 
         mostrarMensaje(
-            "No se pudo guardar la marcación: " +
             error.message,
             "#ff6b6b"
         );
 
+        return;
+
+    } finally {
+
+        bloquearBotones(false);
+
+    }
+
+    if (navigator.onLine) {
+        await sincronizarRegistros();
     }
 }
 
-function sincronizarRegistros() {
+async function sincronizarRegistros() {
+
+    if (ocupado) return;
 
     if (!navigator.onLine) {
 
@@ -102,10 +217,97 @@ function sincronizarRegistros() {
         return;
     }
 
+    const registros = obtenerRegistros();
+
+    if (registros.length === 0) {
+
+        mostrarMensaje(
+            "No hay registros pendientes.",
+            "#69db7c"
+        );
+
+        return;
+    }
+
+    if (!token.value.trim()) {
+
+        mostrarMensaje(
+            "Introduce la clave para sincronizar.",
+            "#ffc107"
+        );
+
+        return;
+    }
+
+    bloquearBotones(true);
+
     mostrarMensaje(
-        "Conexión disponible. Servidor pendiente de configurar.",
-        "#ffc107"
+        "Sincronizando registros...",
+        "#d4af37"
     );
+
+    try {
+
+        const lote = registros.slice(0, 100);
+
+        const respuesta = await enviarServidor({
+            operacion: "sincronizar",
+            token: token.value,
+            registros: lote
+        });
+
+        if (!respuesta.ok) {
+
+            throw new Error(
+                respuesta.mensaje ||
+                "No se pudo sincronizar."
+            );
+
+        }
+
+        if (!Array.isArray(respuesta.confirmados)) {
+
+            throw new Error(
+                "Confirmación del servidor no válida."
+            );
+
+        }
+
+        const confirmados = new Set(
+            respuesta.confirmados
+        );
+
+        const restantes = obtenerRegistros().filter(
+            registro => !confirmados.has(registro.id)
+        );
+
+        guardarRegistros(restantes);
+
+        actualizarPendientes();
+
+        mostrarMensaje(
+            "Registros confirmados: " +
+            confirmados.size +
+            ". Pendientes: " +
+            restantes.length +
+            ".",
+            restantes.length ? "#ffc107" : "#69db7c"
+        );
+
+    } catch (error) {
+
+        mostrarMensaje(
+            "No se pudo confirmar la sincronización. " +
+            "Los registros se conservan. " +
+            error.message,
+            "#ff6b6b"
+        );
+
+    } finally {
+
+        bloquearBotones(false);
+
+    }
 }
 
 entrada.addEventListener("click", function () {
@@ -116,14 +318,24 @@ salida.addEventListener("click", function () {
     registrar("SALIDA");
 });
 
-sincronizar.addEventListener("click", sincronizarRegistros);
+sincronizar.addEventListener(
+    "click",
+    sincronizarRegistros
+);
 
-window.addEventListener("online", sincronizarRegistros);
+token.addEventListener("input", function () {
+    claveValidada = null;
+});
+
+window.addEventListener(
+    "online",
+    sincronizarRegistros
+);
 
 window.addEventListener("offline", function () {
 
     mostrarMensaje(
-        "Modo sin conexión.",
+        "Modo sin conexión activado.",
         "#ffc107"
     );
 
@@ -133,23 +345,18 @@ async function iniciarSistema() {
 
     try {
 
-        const prueba = "guanachef_prueba";
-
-        localStorage.setItem(prueba, "OK");
-        localStorage.removeItem(prueba);
-
         actualizarPendientes();
 
-        entrada.disabled = false;
-        salida.disabled = false;
-        sincronizar.disabled = false;
+        bloquearBotones(false);
 
         mostrarMensaje(
-            "Modo de prueba local. No usar para asistencia oficial.",
-            "#ffc107"
+            "Sistema disponible. Introduce tu clave.",
+            "#69db7c"
         );
 
     } catch (error) {
+
+        bloquearBotones(true);
 
         mostrarMensaje(
             "Almacenamiento local no disponible.",
@@ -163,17 +370,18 @@ async function iniciarSistema() {
 
         try {
 
-            await navigator.serviceWorker.register("./sw.js");
+            const registro =
+                await navigator.serviceWorker.register(
+                    "./sw.js"
+                );
+
+            await registro.update();
 
         } catch (error) {
 
-            console.log(
-                "Modo offline pendiente de configurar.",
-                error
-            );
+            console.log(error);
 
         }
-
     }
 }
 
